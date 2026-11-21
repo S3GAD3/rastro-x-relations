@@ -1,0 +1,71 @@
+{
+  "manifest_version": 3,
+  "name": "RASTRO X-RELATIONS",
+  "version": "1.2.0",
+  "description": "Captura fichas y listas visibles de X. Analiza relaciones recíprocas y perfiles comunes. Exporta grafos e informes.",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://x.com/*",
+    "https://twitter.com/*",
+    "https://pbs.twimg.com/*"
+  ],
+  "icons": {
+    "16": "img/icon16.png",
+    "32": "img/icon32.png",
+    "48": "img/icon48.png",
+    "128": "img/icon128.png"
+  },
+  "action": {
+    "default_title": "RASTRO X-RELATIONS",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "img/icon16.png",
+      "32": "img/icon32.png",
+      "48": "img/icon48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "commands": {
+    "capture-visible": {
+      "suggested_key": {
+        "default": "Alt+Shift+C"
+      },
+      "description": "Iniciar captura o capturar las filas visibles de la lista abierta"
+    },
+    "toggle-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "Mostrar u ocultar el panel de captura en X"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "img/mark.png"
+      ],
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ]
+    }
+  ]
+}

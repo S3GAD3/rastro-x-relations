@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tabla · RASTRO X-RELATIONS</title>
+  <link rel="icon" href="img/icon32.png">
+  <link rel="stylesheet" href="lib/theme.css"><link rel="stylesheet" href="results.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="results.html"><img src="img/mark.png" alt=""><span><b>RASTRO</b><small>X-RELATIONS</small></span></a>
+    <nav class="nav"><a href="results.html" class="on">Tabla</a><a href="graph.html">Grafo</a></nav>
+    <span class="case-chip" id="caseChip"></span><button id="deleteCase" class="ghost">Eliminar caso…</button>
+    <span class="spacer"></span>
+    <button id="importBtn" class="ghost">Importar caso…</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <div class="menu" id="exportMenu">
+      <button class="pri" id="exportBtn">Exportar ▾</button>
+      <div class="menu-list">
+        <button data-exp="zip">Paquete de evidencias · caso completo (.zip)<small>Excel, informe, CSV, GEXF, GraphML, caso .json y SHA256SUMS</small></button>
+        <button data-exp="zip-view">Paquete de evidencias · vista filtrada (.zip)<small>Perfiles seleccionados y objetivos vinculados. El registro y el JSON íntegros quedan en el paquete completo.</small></button>
+        <button data-exp="report">Informe HTML / PDF<small>Cobertura, comunes, recíprocos por objetivo, etiquetados y huellas</small></button>
+        <hr>
+        <button data-exp="xlsx">Excel · caso completo<small>Resumen, objetivos, perfiles, matriz de comunes, recíprocos, relaciones, registro</small></button>
+        <button data-exp="xlsx-view">Excel · solo la vista filtrada<small>Aplica los filtros y la búsqueda actuales</small></button>
+        <hr>
+        <button data-exp="csv-nodes">CSV perfiles (vista filtrada)</button>
+        <button data-exp="csv-edges">CSV aristas · Maltego / i2 / Gephi<small>Source;Target dirigidas «sigue a»</small></button>
+        <button data-exp="gexf">GEXF (Gephi)</button>
+        <button data-exp="graphml">GraphML (yEd, Cytoscape, NodeXL)</button>
+        <hr>
+        <button data-exp="json">Caso completo .json<small>Copia de seguridad / traspaso a otro equipo</small></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="cards" id="cards"></section>
+    <section class="targets" id="targets"></section>
+
+    <div class="idchip" id="idChip" hidden><span id="idChipTxt"></span> <button id="idChipX" class="ghost">Quitar filtro</button></div>
+    <section class="toolbar">
+      <input id="search" type="search" placeholder="Buscar username, nombre o nota…  ( / )">
+      <select id="fTarget"><option value="">Todos los objetivos</option></select>
+      <select id="fCat"><option value="">Todas las categorías</option></select>
+      <select id="fTag"><option value="*">Todas las etiquetas</option><option value="any">Con cualquier etiqueta</option></select>
+      <label class="chk"><input type="checkbox" id="fVer"> Verificados</label>
+      <label class="chk"><input type="checkbox" id="fNote"> Con nota</label>
+      <span class="spacer"></span>
+      <span class="bulk" id="bulk" hidden><b id="selCount">0</b> seleccionados · <select id="bulkTag"><option value="">Etiquetar como…</option></select> <button id="bulkGraph" class="ghost">Ver en grafo</button></span>
+    </section>
+
+    <section class="table-card">
+      <div class="table-scroll">
+        <table>
+          <thead><tr>
+            <th class="c"><input type="checkbox" id="selAll" title="Seleccionar página"></th>
+            <th></th>
+            <th data-sort="username">Username</th>
+            <th data-sort="displayName">Nombre visible</th>
+            <th data-sort="category">Categoría</th>
+            <th data-sort="targetCount" title="Nº de objetivos con los que está conectado">Obj.</th>
+            <th>Relación con objetivos</th>
+            <th data-sort="tag">Etiqueta</th>
+            <th>Nota del investigador</th>
+            <th data-sort="firstSeen">1ª captura</th>
+            <th></th>
+          </tr></thead>
+          <tbody id="body"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="empty" hidden>No hay perfiles que mostrar. Captura seguidores o seguidos desde X, o ajusta los filtros.</div>
+      <div class="pagination"><span id="range"></span><div><select id="pageSize"><option>50</option><option selected>100</option><option>250</option><option>500</option></select><button id="prev">‹ Anterior</button><button id="next">Siguiente ›</button></div></div>
+    </section>
+
+    <details class="log" id="logBox">
+      <summary>Registro de actividad (cadena de custodia) <span id="logCount"></span></summary>
+      <div class="log-tools"><button id="logCsv">Exportar registro CSV</button></div>
+      <div class="log-list" id="logList"></div>
+    </details>
+
+    <section class="notice"><b>Lectura del resultado:</b> la herramienta registra los perfiles que la interfaz de X mostró a la sesión del investigador. La cobertura se calcula frente al número declarado en el perfil; una captura finalizada no certifica que se haya obtenido la lista completa. Cada exportación queda registrada con su hash SHA-256.</section>
+  </main>
+  <script src="lib/xlsx.js"></script><script src="lib/core.js"></script><script src="results.js"></script>
+</body>
+</html>

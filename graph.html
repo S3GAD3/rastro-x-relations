@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Grafo · RASTRO X-RELATIONS</title>
+  <link rel="icon" href="img/icon32.png">
+  <link rel="stylesheet" href="lib/theme.css"><link rel="stylesheet" href="graph.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="graph.html"><img src="img/mark.png" alt=""><span><b>RASTRO</b><small>X-RELATIONS</small></span></a>
+    <nav class="nav"><a href="results.html">Tabla</a><a href="graph.html" class="on">Grafo</a></nav>
+    <span class="case-chip" id="caseChip"></span><button id="deleteCase" class="ghost">Eliminar caso…</button>
+    <div class="searchbox">
+      <input id="search" type="search" placeholder="Buscar perfil…  ( / )" autocomplete="off">
+      <div class="sresults" id="sresults" hidden></div>
+    </div>
+    <span class="spacer"></span>
+    <button id="reload" class="ghost" title="Recargar datos capturados">⟳ Recargar</button>
+    <div class="menu" id="exportMenu">
+      <button class="pri" id="exportBtn">Exportar ▾</button>
+      <div class="menu-list">
+        <button data-exp="full-case">Exportar caso completo (.zip)<small>Todos los objetivos y listas, Excel, informe, grafos intercambiables, registro y caso JSON.</small></button>
+        <button data-exp="zip">Exportar vista del grafo (.zip)<small>Excel, informe, PNG, CSV, GEXF, GraphML, y SHA256SUMS. El grafo completo incluye el caso JSON</small></button>
+        <button data-exp="report">Informe HTML / PDF<small>Imagen del grafo, cobertura, comunes, recíprocos y huellas</small></button>
+        <hr>
+        <button data-exp="png">Imagen PNG · vista actual<small>Con cabecera de caso y leyenda</small></button>
+        <button data-exp="png-all">Imagen PNG · grafo completo (alta resolución)</button>
+        <hr>
+        <button data-exp="xlsx">Excel · perfiles visibles</button>
+        <button data-exp="csv-nodes">CSV perfiles visibles</button>
+        <button data-exp="csv-edges">CSV aristas visibles · Maltego / i2 / Gephi</button>
+        <button data-exp="gexf">GEXF con posiciones (Gephi)</button>
+        <button data-exp="graphml">GraphML</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="side left" id="left">
+      <section class="egoSec">
+        <h3>Vista centrada en el investigado</h3>
+        <select id="egoSel" title="El perfil elegido se coloca en el centro con sus relaciones alrededor"></select>
+        <div class="row2"><span>Mostrar</span><select id="egoMode"><option value="mutual">⇄ Recíprocos (coincidentes)</option><option value="common">◆ Comunes con otros objetivos</option><option value="all">Todas sus relaciones</option></select></div>
+        <small class="hint">Recíprocos = perfiles que aparecen a la vez en sus seguidores y en sus seguidos. También: clic derecho en un perfil → «Centrar vista», o teclas <kbd>E</kbd> / <kbd>R</kbd>.</small>
+      </section>
+      <section>
+        <h3>Leyenda · categorías</h3>
+        <div id="legend" class="legend"></div>
+        <div class="row2"><span>Colorear por</span><select id="colorBy"><option value="category">Categoría</option><option value="target">Objetivo</option></select></div>
+      </section>
+      <section>
+        <h3>Objetivos <small id="tcount"></small></h3>
+        <div id="targetList" class="tlist"></div>
+      </section>
+      <section>
+        <h3>Filtros</h3>
+        <label class="rng">Mín. objetivos conectados <b id="minTVal">1</b><input type="range" id="minT" min="1" max="1" value="1"></label>
+        <label class="chk"><input type="checkbox" id="fVer"> Solo verificados</label>
+        <label class="chk"><input type="checkbox" id="fTagged"> Solo etiquetados</label>
+        <div id="tagFilter" class="tagchips"></div>
+        <div class="hiddenInfo" id="hiddenInfo" hidden><span id="hiddenTxt"></span> <button id="unhide" class="ghost">Mostrar</button></div>
+        <div class="hiddenInfo" id="isoInfo" hidden><span>Vista aislada: <b id="isoCount"></b> perfiles</span> <button id="unisolate" class="ghost">Salir</button></div>
+      </section>
+      <section>
+        <h3>Disposición</h3>
+        <div class="seg" id="layoutSeg"><button data-layout="force">Fuerzas</button><button data-layout="cluster" class="on">Agrupada</button><button data-layout="rings">Anillos</button></div>
+        <label class="rng">Separación <b id="spreadVal">1.0</b><input type="range" id="spread" min="0.4" max="3" step="0.1" value="1"></label>
+        <div class="row3"><button id="simToggle">⏸ Pausar</button><button id="relayout">Recalcular</button><button id="saveLayout" title="Guardar posiciones">Guardar</button></div>
+      </section>
+      <section>
+        <h3>Visualización</h3>
+        <div class="row2"><span>Etiquetas</span><select id="labels"><option value="auto">Automáticas</option><option value="all">Todas</option><option value="key">Solo clave</option><option value="none">Ninguna</option></select></div>
+        <div class="row2"><span>Tamaño por</span><select id="sizeBy"><option value="targets">Nº objetivos</option><option value="degree">Grado</option><option value="uniform">Uniforme</option></select></div>
+        <label class="chk" title="Agranda y rodea con un anillo a los perfiles recíprocos y comunes; atenúa los que solo siguen o solo son seguidos"><input type="checkbox" id="emph" checked> Destacar coincidencias</label>
+        <label class="chk"><input type="checkbox" id="photos" checked> Fotos de perfil en nodos</label>
+        <label class="chk"><input type="checkbox" id="arrows" checked> Flechas de dirección</label>
+        <label class="chk"><input type="checkbox" id="edgesOn" checked> Mostrar aristas</label>
+      </section>
+    </aside>
+
+    <main class="stage" id="stage">
+      <canvas id="cv"></canvas>
+      <div class="egoBar" id="egoBar" hidden></div>
+      <div class="tip" id="tip" hidden></div>
+      <div class="ctxmenu" id="ctxmenu" hidden></div>
+      <div class="hud">
+        <div class="zoom"><button id="zin" title="Acercar (+)">+</button><button id="zout" title="Alejar (−)">−</button><button id="zfit" title="Encajar todo (F)">⤢</button></div>
+      </div>
+      <div class="status" id="status"></div>
+      <div class="help" id="help">
+        <b>Ratón</b> clic seleccionar · <kbd>Shift</kbd>+clic añadir · <kbd>Shift</kbd>+arrastrar selección por área · arrastrar nodo para fijarlo · doble clic abrir en X · clic derecho menú
+        <br><b>Teclado</b> <kbd>/</kbd> buscar · <kbd>F</kbd> encajar · <kbd>Espacio</kbd> pausar · <kbd>E</kbd> vista centrada · <kbd>R</kbd> solo recíprocos · <kbd>N</kbd> aislar vecindario · <kbd>H</kbd> ocultar · <kbd>P</kbd> fijar/soltar · <kbd>L</kbd> etiquetas · <kbd>1</kbd>-<kbd>5</kbd> etiquetar · <kbd>Esc</kbd> limpiar
+        <button id="helpClose" class="ghost">×</button>
+      </div>
+      <div class="empty-graph" id="emptyGraph" hidden>
+        <img src="img/logo.png" alt="">
+        <p>Aún no hay relaciones capturadas.<br>Abre en X la lista de seguidores o seguidos de un perfil y usa el panel de RASTRO para capturarla.</p>
+      </div>
+    </main>
+
+    <aside class="side right" id="right">
+      <div id="details"></div>
+    </aside>
+  </div>
+  <script src="lib/xlsx.js"></script><script src="lib/core.js"></script><script src="graph.js"></script>
+</body>
+</html>
