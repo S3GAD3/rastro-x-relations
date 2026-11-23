@@ -9,7 +9,11 @@
  *   notes                     {username: {tag, note, updatedAt}}
  *   log_meta / logc_<n>       registro de actividad en bloques de 500 (cadena de custodia, sin recorte)
  *   av_<username>             foto de perfil preservada (data URL)
+ *   captures["owner|rel|<proveedor>"] y rows_owner|rel|<proveedor>_<n>  listas ampliadas por API o CSV (ver lib/apisync.js)
+ * La clave del proveedor no se guarda en storage.local (legible por el script de X): vive en storage.session
+ * (solo contextos de la extensión) y, si el usuario lo pide, en IndexedDB del origen de la extensión.
  */
+importScripts("lib/apisync.js");
 const VERSION = chrome.runtime.getManifest().version;
 const DEFAULT_SETTINGS = { preserveAvatars: false, maxRecords: 10000 };
 const LOG_CHUNK = 500;
@@ -72,6 +76,75 @@ async function getSeen(key, state) {
   return seen;
 }
 
+/* ---------- Clave del proveedor (solo en el service worker) ---------- */
+try { chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })?.catch?.(() => {}); } catch { /* versión antigua */ }
+const SECRET_DB = "rastro_secrets";
+function secretDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(SECRET_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("keys");
+    req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
+  });
+}
+async function secretOp(mode, fn) {
+  const db = await secretDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("keys", mode), req = fn(tx.objectStore("keys"));
+    tx.oncomplete = () => { db.close(); resolve(req?.result); };
+    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+  });
+}
+const hasIdb = () => typeof indexedDB !== "undefined";
+const secrets = {
+  async get(p) {
+    const k = "apikey_" + p, s = (await chrome.storage.session.get(k))[k];
+    if (s) return s;
+    if (!hasIdb()) return "";
+    try { const v = await secretOp("readonly", st => st.get(p)); if (v) await chrome.storage.session.set({ [k]: v }); return v || ""; } catch { return ""; }
+  },
+  async set(p, key, remember) {
+    await chrome.storage.session.set({ ["apikey_" + p]: key });
+    if (hasIdb()) { if (remember) await secretOp("readwrite", st => st.put(key, p)); else await secretOp("readwrite", st => st.delete(p)).catch(() => {}); }
+  },
+  async clear(p) { await chrome.storage.session.remove("apikey_" + p); if (hasIdb()) await secretOp("readwrite", st => st.delete(p)).catch(() => {}); },
+  async status(p) {
+    const k = "apikey_" + p, session = !!(await chrome.storage.session.get(k))[k];
+    let remembered = false;
+    if (hasIdb()) try { remembered = !!(await secretOp("readonly", st => st.get(p))); } catch { /* sin IndexedDB */ }
+    return { present: session || remembered, remembered };
+  }
+};
+
+const apiEngine = RastroApi.createEngine({
+  get, set, locked, addLog, nowIso,
+  fetch: (url, init) => fetch(url, init),
+  getKey: p => secrets.get(p),
+  hasPermission: origin => chrome.permissions.contains({ origins: [origin] }),
+  keepAlive: () => chrome.runtime.getPlatformInfo(),
+  scheduleResume: at => chrome.alarms?.create("rastro-api-resume", { when: Math.max(Date.now() + 30000, at) })
+});
+chrome.alarms?.onAlarm.addListener(a => { if (a.name === "rastro-api-resume" || a.name === "rastro-api-watch") apiEngine.resumeAll(); });
+chrome.runtime.onStartup.addListener(() => apiEngine.resumeAll());
+// Vigilancia mientras haya consultas abiertas: si el service worker se detuvo, se reanudan desde el último cursor guardado.
+chrome.alarms?.create("rastro-api-watch", { periodInMinutes: 1 });
+apiEngine.resumeAll();
+
+const fromExtensionPage = sender => typeof sender?.url === "string" && sender.url.startsWith(chrome.runtime.getURL(""));
+function publicCapture(c) {
+  if (!c) return c;
+  const { job, ...rest } = c;
+  if (!job) return rest;
+  const { used, cursor, ...j } = job;
+  return { ...rest, job: { ...j, cursorsUsed: (used || []).length, hasCursor: !!cursor } };
+}
+function ensureTarget(owner) {
+  return locked(async () => {
+    const { targets = {} } = await get("targets");
+    const id = owner.toLowerCase();
+    if (!targets[id]) { targets[id] = { username: owner, profileUrl: `https://x.com/${owner}/` }; await set({ targets }); }
+  });
+}
+
 chrome.runtime.onInstalled.addListener(async () => {
   // Las pestañas de X abiertas antes de instalar/actualizar no tienen el script: se inyecta ahora.
   await locked(async () => {
@@ -117,13 +190,75 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== "string") return;
   const handler = Object.hasOwn(HANDLERS, message.type) && HANDLERS[message.type];
   if (!handler) { sendResponse({ ok: false, error: "Solicitud desconocida" }); return; }
-  locked(() => handler(message, sender))
+  (UNLOCKED.has(message.type) ? Promise.resolve().then(() => handler(message, sender)) : locked(() => handler(message, sender)))
     .then(result => sendResponse({ ok: true, ...(result || {}) }))
     .catch(error => sendResponse({ ok: false, error: error?.message || "Error interno" }));
   return true;
 });
 
+// Estas acciones gestionan su propia exclusión mutua (el motor bloquea solo al escribir cada página).
+const UNLOCKED = new Set(["API_STATUS", "API_SET_KEY", "API_CLEAR_KEY", "API_START", "API_PAUSE", "IMPORT_LIST"]);
+
 const HANDLERS = {
+  async API_STATUS(msg, sender) {
+    if (!fromExtensionPage(sender)) throw new Error("Solo disponible desde las páginas de la extensión.");
+    const { captures = {}, targets = {} } = await get(["captures", "targets"]);
+    const owner = msg.owner ? String(msg.owner).toLowerCase() : "";
+    const list = {};
+    for (const [k, c] of Object.entries(captures)) if (!owner || c.owner.toLowerCase() === owner) list[k] = publicCapture(c);
+    const providers = [];
+    for (const p of Object.values(RastroApi.PROVIDERS)) providers.push({ id: p.id, label: p.label, host: p.host, origin: p.origin, enabled: !!p.enabled, pricePer1k: p.pricePer1k, pageSize: p.pageSize,
+      key: p.enabled ? await secrets.status(p.id) : { present: false }, permission: p.enabled ? await chrome.permissions.contains({ origins: [p.origin] }) : false });
+    return { captures: list, providers, target: owner ? targets[owner] || null : null, targets: Object.values(targets).map(t => t.username).filter(Boolean), running: [...apiEngine.running.keys()] };
+  },
+
+  async API_SET_KEY(msg, sender) {
+    if (!fromExtensionPage(sender)) throw new Error("Solo disponible desde las páginas de la extensión.");
+    const p = RastroApi.providerOf(msg.provider); if (!p) throw new Error("Proveedor no disponible.");
+    const key = String(msg.key || "").trim();
+    if (!/^[\x21-\x7e]{8,256}$/.test(key)) throw new Error("La clave no tiene un formato válido.");
+    await secrets.set(p.id, key, !!msg.remember);
+    await addLog("api_clave", { proveedor: p.label, accion: msg.remember ? "guardada en este navegador" : "solo en esta sesión" });
+    return { key: await secrets.status(p.id) };
+  },
+
+  async API_CLEAR_KEY(msg, sender) {
+    if (!fromExtensionPage(sender)) throw new Error("Solo disponible desde las páginas de la extensión.");
+    const p = RastroApi.providerOf(msg.provider); if (!p) throw new Error("Proveedor no disponible.");
+    await secrets.clear(p.id);
+    await addLog("api_clave", { proveedor: p.label, accion: "eliminada" });
+    return {};
+  },
+
+  async API_START(msg, sender) {
+    if (!fromExtensionPage(sender)) throw new Error("Solo disponible desde las páginas de la extensión.");
+    const owner = validOwner(msg.owner);
+    const lists = msg.mode === "both" ? ["followers", "following"] : [validRelation(msg.mode)];
+    const p = RastroApi.providerOf(msg.provider); if (!p) throw new Error("Proveedor no disponible.");
+    if (!(await chrome.permissions.contains({ origins: [p.origin] }))) throw new Error(`Concede primero el permiso para ${p.host}.`);
+    if (!(await secrets.get(p.id))) throw new Error("Introduce la clave del proveedor.");
+    await ensureTarget(owner);
+    return apiEngine.start({ owner, lists, provider: p.id, limits: msg.limits, restart: !!msg.restart });
+  },
+
+  async API_PAUSE(msg, sender) {
+    if (!fromExtensionPage(sender)) throw new Error("Solo disponible desde las páginas de la extensión.");
+    const keys = (Array.isArray(msg.keys) ? msg.keys : []).map(String).filter(k => /\|(followers|following)\|[a-z]+$/.test(k));
+    await apiEngine.pause(keys);
+    return {};
+  },
+
+  async IMPORT_LIST(msg, sender) {
+    if (!fromExtensionPage(sender)) throw new Error("Solo disponible desde las páginas de la extensión.");
+    const owner = validOwner(msg.owner), relation = validRelation(msg.relation);
+    if (!Array.isArray(msg.rows) || !msg.rows.length) throw new Error("La lista está vacía.");
+    if (msg.rows.length > 200000) throw new Error("La lista supera 200 000 filas. Divídela en varios archivos.");
+    await ensureTarget(owner);
+    const rows = msg.rows.map(r => ({ username: r?.username, xid: r?.xid, displayName: r?.displayName }));
+    const r = await apiEngine.importList({ owner, relation, providerLabel: msg.providerLabel, rows, fileName: msg.fileName, sha256: msg.sha256, columns: msg.columns });
+    return { added: r.added, duplicates: r.duplicates, invalid: r.invalid, count: r.count };
+  },
+
   async EXPAND(msg,sender) {
     const owner = validOwner(msg.owner);
     const lists = msg.mode === "both" ? ["followers","following"] : [validRelation(msg.mode)];
@@ -162,7 +297,7 @@ const HANDLERS = {
   async DELETE_CASE() {
     const preferences = new Set(["settings","ui_auto","ui_hidden"]);
     await chrome.storage.local.remove((await allKeys()).filter(k=>!preferences.has(k)));
-    seenCache.clear(); logState=null;
+    seenCache.clear(); logState=null; apiEngine.reset();
     avatarGeneration++; avatarQueue.length=0; avatarPending.clear();
     return {};
   },
@@ -172,10 +307,7 @@ const HANDLERS = {
     if (sender.tab && msg.owner !== undefined) {
       const id = String(msg.owner).toLowerCase();
       const relevant = {};
-      for (const relation of ["followers","following"]) {
-        const key = capKey(id, relation);
-        if (captures[key]) relevant[key] = captures[key];
-      }
+      for (const [key, c] of Object.entries(captures)) if (c.owner.toLowerCase() === id) relevant[key] = publicCapture(c);
       const key = "expand_"+sender.tab.id;
       const flow = (await get(key))[key];
       return {tabId: sender.tab.id, flow, session, captures: relevant,
@@ -209,7 +341,7 @@ const HANDLERS = {
     if (msg.target) targets[tk] = { ...(targets[tk] || {}), ...sanitizeTarget(msg.target, owner, targets[tk]), observedAt: nowIso() };
     else targets[tk] = targets[tk] || { username: owner, profileUrl: `https://x.com/${owner}/` };
     // Solo una captura activa a la vez: las demás quedan en pausa.
-    for (const [k, c] of Object.entries(captures)) if (k !== key && c.status === "collecting") c.status = "paused";
+    for (const [k, c] of Object.entries(captures)) if (k !== key && c.status === "collecting" && (c.source || "web") === "web") c.status = "paused";
     if (settings.preserveAvatars && targets[tk]?.avatarUrl) queueAvatars([{ username: owner, avatarUrl: targets[tk].avatarUrl }], true);
     const session = { owner, relation, tabId: sender.tab.id, token: crypto.randomUUID(), startedAt: nowIso() };
     await set({ captures, targets, session });
@@ -269,8 +401,19 @@ const HANDLERS = {
 
   async DELETE_CAPTURE(msg) {
     const owner = validOwner(msg.owner), relation = validRelation(msg.relation);
+    const provider = msg.provider ? String(msg.provider) : "";
+    if (provider && !/^[a-z]{2,20}$/.test(provider)) throw new Error("Fuente no válida");
     const { captures = {}, session, targets = {} } = await get(["captures", "session", "targets"]);
-    const total = captures[capKey(owner, relation)]?.count || 0;
+    const key = provider ? RastroApi.sourceKey(owner, relation, provider) : capKey(owner, relation);
+    const total = captures[key]?.count || 0;
+    if (provider) {
+      const keys = (await allKeys()).filter(k => k.startsWith(`rows_${key}_`));
+      if (keys.length) await chrome.storage.local.remove(keys);
+      delete captures[key]; apiEngine.forget(key);
+      await set({ captures });
+      await addLog("borrar_captura", { owner, relation, fuente: provider, total });
+      return {};
+    }
     await removeCapture(owner, relation, captures);
     const stillHas = Object.values(captures).some(c => c.owner.toLowerCase() === owner.toLowerCase());
     if (!stillHas && !targets[owner.toLowerCase()]?.observedAt) delete targets[owner.toLowerCase()];
@@ -284,7 +427,7 @@ const HANDLERS = {
   async CLEAR_ALL(msg) {
     const keep = k => k === "settings" || (msg.keepLog && (k === "log_meta" || k.startsWith("logc_") || k === "log")) || (msg.keepCase && k === "case_meta");
     await chrome.storage.local.remove((await allKeys()).filter(k => !keep(k)));
-    seenCache.clear();
+    seenCache.clear(); apiEngine.reset();
     avatarGeneration++; avatarQueue.length = 0; avatarPending.clear();
     if (!msg.keepLog) logState = null;
     await addLog("borrado_total", { detail: "Datos locales eliminados por el usuario." });
@@ -339,8 +482,16 @@ const HANDLERS = {
     const chunks = {};
     const seenByList = new Map();
     let imported = 0;
+    const extended = [];
     for (const cap of data.captures || []) {
       const owner = validOwner(cap.owner), relation = validRelation(cap.relation);
+      const source = cap.source === "api" || cap.source === "csv" ? cap.source : "web";
+      if (source !== "web") {
+        const provider = source === "csv" ? "csv" : String(cap.provider || "");
+        if (!/^[a-z]{2,20}$/.test(provider)) continue;
+        extended.push({ owner, relation, source, provider, cap });
+        continue;
+      }
       const key = capKey(owner, relation);
       const state = captures[key] || { owner, relation, count: 0, blocks: 0, nextChunk: 0, status: cap.status || "completed", startedAt: cap.startedAt, finishedAt: cap.finishedAt, profileUrl: `https://x.com/${owner}/`, maxRecords: settings.maxRecords };
       if (!captures[key] && state.status === "collecting") state.status = "paused";
@@ -351,8 +502,9 @@ const HANDLERS = {
         const u = String(r?.username || "").trim(), l = u.toLowerCase();
         if (!/^[A-Za-z0-9_]{1,15}$/.test(u) || seen.has(l) || l === owner.toLowerCase()) continue;
         seen.add(l);
+        const xid = RastroApi.normXid(r.xid);
         rows.push({
-          username: u, owner, relation,
+          username: u, owner, relation, ...(xid ? { xid } : {}),
           displayName: String(r.displayName || "").slice(0, 150), verified: !!r.verified,
           avatarUrl: String(r.avatarUrl || "").slice(0, 2000), profileUrl: `https://x.com/${u}/`,
           sourceUrl: String(r.sourceUrl || ""), capturedAt: String(r.capturedAt || ""), position: Number(r.position) || state.count + rows.length + 1, imported: true
@@ -373,13 +525,16 @@ const HANDLERS = {
     if (Array.isArray(data.avatars)) for (const [u, d] of data.avatars) if (/^[A-Za-z0-9_]{1,15}$/.test(String(u)) && typeof d === "string" && /^data:image\/(png|jpe?g|webp|gif);base64,/.test(d) && /^[A-Za-z0-9+/]+=*$/.test(d.slice(d.indexOf(",")+1)) && d.length < 400000) out[`av_${String(u).toLowerCase()}`] = d;
     await set(out);
     for (const key of seenByList.keys()) seenCache.delete(key);
+    imported += await importExtended(extended);
     await addLog("importar_caso", { fichero: String(msg.fileName || ""), registros: imported, sha256: String(msg.sha256 || ""), origen: data.caseMeta?.caseRef || "" });
     return { imported };
   },
 
   async OPEN_PAGE(msg) {
-    const page = ["graph.html", "results.html"].includes(msg.page) ? msg.page : "graph.html";
-    await chrome.tabs.create({ url: chrome.runtime.getURL(page) + (typeof msg.hash === "string" ? "#" + msg.hash.slice(0, 200) : "") });
+    const page = ["graph.html", "results.html", "api.html"].includes(msg.page) ? msg.page : "graph.html";
+    const url = chrome.runtime.getURL(page) + (typeof msg.hash === "string" ? "#" + msg.hash.slice(0, 200) : "");
+    if (page === "api.html") await chrome.windows.create({ url, type: "popup", width: 640, height: 820 }).catch(() => chrome.tabs.create({ url }));
+    else await chrome.tabs.create({ url });
     return {};
   },
 
@@ -389,6 +544,23 @@ const HANDLERS = {
     return { queued: list.length };
   }
 };
+
+// Listas ampliadas de un caso importado: misma lógica de incorporación que el conector (deduplicación por ID y @usuario).
+// Las consultas abiertas llegan en pausa; su cursor no se traslada.
+async function importExtended(list) {
+  let n = 0;
+  for (const { owner, relation, source, provider, cap } of list) {
+    const key = RastroApi.sourceKey(owner, relation, provider);
+    const label = source === "csv" ? "Lista CSV" : (RastroApi.PROVIDERS[provider]?.label || String(cap.providerLabel || provider).slice(0, 60));
+    const rows = (cap.rows || []).map(r => ({ username: r?.username, xid: r?.xid, displayName: r?.displayName, verified: r?.verified, avatarUrl: r?.avatarUrl, sourceUrl: r?.sourceUrl, capturedAt: String(r?.capturedAt || ""), page: Number(r?.page) || undefined, provider: String(r?.provider || label).slice(0, 60) }));
+    const job = cap.job && typeof cap.job === "object" ? { pages: Number(cap.job.pages) || 0, returned: Number(cap.job.returned) || 0, exhausted: !!cap.job.exhausted, limits: cap.job.limits, imported: true, cursor: "", used: [] } : undefined;
+    const init = { owner, relation, source, provider, providerLabel: label, profileUrl: `https://x.com/${owner}/`, status: cap.status === "completed" ? "completed" : "paused", reasonCode: String(cap.reasonCode || ""), reason: String(cap.reason || "").slice(0, 400), startedAt: cap.startedAt, finishedAt: cap.finishedAt, imports: Array.isArray(cap.imports) ? cap.imports.slice(-200) : undefined, job };
+    // Se ejecuta dentro del bloqueo de IMPORT_CASE: escritura directa sin volver a bloquear.
+    const r = await apiEngine.ingest(key, init, rows, c => { if (c.status === "collecting") { c.status = "paused"; c.reasonCode = "interrupted"; c.reason = RastroApi.REASONS.interrupted; } }, { unlocked: true });
+    n += r.added;
+  }
+  return n;
+}
 
 async function removeCapture(owner, relation, captures) {
   const key = capKey(owner, relation);

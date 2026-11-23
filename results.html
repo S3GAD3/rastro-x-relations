@@ -14,6 +14,8 @@
     <span class="spacer"></span>
     <button id="importBtn" class="ghost">Importar caso…</button>
     <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <button id="csvBtn" class="ghost" title="Incorporar una lista de seguidores o seguidos obtenida de otro proveedor">Importar lista CSV…</button>
+    <input type="file" id="csvFile" accept=".csv,.tsv,.txt,text/csv" hidden>
     <div class="menu" id="exportMenu">
       <button class="pri" id="exportBtn">Exportar ▾</button>
       <div class="menu-list">
@@ -79,8 +81,25 @@
       <div class="log-list" id="logList"></div>
     </details>
 
-    <section class="notice"><b>Lectura del resultado:</b> la herramienta registra los perfiles que la interfaz de X mostró a la sesión del investigador. La cobertura se calcula frente al número declarado en el perfil; una captura finalizada no certifica que se haya obtenido la lista completa. Cada exportación queda registrada con su hash SHA-256.</section>
+    <section class="notice"><b>Lectura del resultado:</b> cada relación conserva su fuente: <b>Web X</b> (lo que la interfaz de X mostró a la sesión del investigador), <b>API</b> (cuentas devueltas por un proveedor paginado) o <b>CSV</b> (lista importada). La cobertura se calcula frente al número declarado en el perfil; ni una captura finalizada ni un listado del proveedor agotado certifican que se haya obtenido la lista completa. Cada exportación queda registrada con su hash SHA-256.</section>
   </main>
+  <dialog id="csvDlg" class="dlg">
+    <form method="dialog" id="csvForm">
+      <h2>Importar lista CSV</h2>
+      <p class="muted" id="csvInfo"></p>
+      <div class="dgrid">
+        <label>Objetivo (perfil cuya lista es)<input id="csvOwner" list="csvOwners" placeholder="@usuario" maxlength="16"><datalist id="csvOwners"></datalist></label>
+        <label>Sentido de la relación<select id="csvRel"><option value="followers">Seguidores del objetivo · cada cuenta → sigue al objetivo</option><option value="following">Seguidos por el objetivo · el objetivo → sigue a cada cuenta</option></select></label>
+        <label>Columna de ID numérico<select id="csvId"></select></label>
+        <label>Columna de @usuario<select id="csvUser"></select></label>
+        <label>Columna de nombre (opcional)<select id="csvName"></select></label>
+        <label>Proveedor u origen de la lista<input id="csvProv" maxlength="60" placeholder="Ej. SocialData, exportación oficial…"></label>
+      </div>
+      <div class="csvsense" id="csvSense"></div>
+      <div class="csvprev" id="csvPrev"></div>
+      <menu><button value="cancel" class="ghost">Cancelar</button><button id="csvGo" value="ok" class="pri">Importar al caso</button></menu>
+    </form>
+  </dialog>
   <script src="lib/xlsx.js"></script><script src="lib/core.js"></script><script src="results.js"></script>
 </body>
 </html>

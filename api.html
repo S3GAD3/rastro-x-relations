@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ampliar desde API · RASTRO X-RELATIONS</title>
+  <link rel="icon" href="img/icon32.png">
+  <link rel="stylesheet" href="lib/theme.css"><link rel="stylesheet" href="api.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="graph.html"><img src="img/mark.png" alt=""><span><b>RASTRO</b><small>X-RELATIONS</small></span></a>
+    <h1>Ampliar desde API</h1>
+    <span class="spacer"></span>
+    <a class="ghostlink" href="graph.html" target="_blank">Grafo</a><a class="ghostlink" href="results.html" target="_blank">Tabla</a>
+  </header>
+  <main class="wrap">
+    <section class="card">
+      <div class="grid2">
+        <label>Perfil objetivo<input id="owner" list="ownersDL" placeholder="@usuario" autocomplete="off" maxlength="16"><datalist id="ownersDL"></datalist></label>
+        <label>Proveedor<select id="provider"></select></label>
+      </div>
+      <div class="seg" id="mode">
+        <button data-mode="followers">Seguidores</button><button data-mode="following">Seguidos</button><button data-mode="both" class="on">Ambas listas</button>
+      </div>
+      <div class="grid3">
+        <label>Máx. páginas por lista<input id="maxPages" type="number" min="1" max="100000" value="10"></label>
+        <label>Máx. cuentas por lista<input id="maxAccounts" type="number" min="1" max="10000000" value="2000"></label>
+        <label>Cuentas por página<input id="pageSize" type="number" min="20" max="200" value="200"></label>
+      </div>
+      <p class="hint" id="estimate"></p>
+      <label class="chk"><input type="checkbox" id="restart"> Repetir la consulta desde la primera página (las cuentas ya guardadas se conservan y no se duplican)</label>
+    </section>
+
+    <section class="card" id="keyCard">
+      <div class="card-title">Clave del proveedor</div>
+      <div id="keyState" class="muted"></div>
+      <div class="keyrow" id="keyInputRow">
+        <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu clave (X-API-Key)">
+        <label class="chk"><input type="checkbox" id="remember"> Recordar en este navegador</label>
+      </div>
+      <p class="hint">La clave solo la usa el service worker de la extensión. No se guarda en el almacenamiento del caso, no llega al script que se ejecuta en X y no aparece en registros ni exportaciones. Sin «Recordar», se olvida al cerrar el navegador.</p>
+      <div class="row"><button id="forgetKey" class="ghost" hidden>Olvidar clave</button><span id="permState" class="muted"></span></div>
+    </section>
+
+    <section class="card disclose" id="disclose"></section>
+    <div class="row"><button class="pri big" id="start">Iniciar</button><button id="pauseAll" class="ghost" hidden>Pausar</button></div>
+    <div class="msg" id="msg"></div>
+
+    <section id="jobs"></section>
+
+    <section class="notice">Las cifras distinguen lo <b>observado en X</b>, lo <b>devuelto por la API</b> y lo <b>añadido al caso</b> (cuentas que no se habían visto en la web). «Listado del proveedor agotado» significa que el proveedor no entregó más páginas: no demuestra que se hayan obtenido todas las relaciones del perfil.</section>
+  </main>
+  <script src="lib/xlsx.js"></script><script src="lib/core.js"></script><script src="api.js"></script>
+</body>
+</html>

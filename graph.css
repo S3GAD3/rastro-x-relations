@@ -122,3 +122,12 @@ textarea{width:100%;min-height:70px;resize:vertical}
 .ti .egob:hover{background:var(--mag);color:#fff}
 .help{max-width:min(640px,calc(100% - 80px))}
 .stage.ego-on .help{display:none}
+
+.srcbox{display:grid;gap:4px;color:#cfe0ff}
+.srcfilter{display:grid;gap:3px}
+.srcfilter .chk{font-size:12px}
+.hint{color:var(--muted);font-size:10.5px}
+.src{font-weight:800;font-size:10.5px;letter-spacing:.03em}
+.relrow .srcs{margin-left:auto;color:#9db3e6;font-size:10px;white-space:nowrap}
+.apirow{background:#020d3d;border:1px solid #13307a;border-radius:8px;padding:6px 8px;font-size:11.5px;color:#cfe0ff}
+.apirow small{color:#9db3e6}

@@ -2,7 +2,7 @@
  * Motor propio sobre canvas 2D: simulación de fuerzas Barnes-Hut, disposiciones deterministas,
  * filtros, selección, rutas y exportación. Sin dependencias externas (compatible con CSP de MV3).
  */
-const { CATEGORIES, TAGS, fmt, fmtDate, esc } = RIR;
+const { CATEGORIES, TAGS, SOURCES, fmt, fmtDate, esc } = RIR;
 const TARGET_PALETTE = ["#4274b8", "#00ECFA", "#FFC233", "#7CF29A", "#FF7A45", "#B388FF", "#FF4D5E", "#4C8DFF", "#2EE6A8", "#FFE066", "#FF8AD8", "#6EE7FF"];
 const TAG_KEYS = ["sospechoso", "interes", "identificado", "victima", "descartado"];
 const $ = id => document.getElementById(id);
@@ -16,6 +16,7 @@ const st = {
   colorBy: "category", labels: "auto", sizeBy: "targets", photos: true, arrows: true, edgesOn: true,
   catOn: { target: true, common: true, mutual: true, follower: true, following: true },
   targetOff: new Set(), minT: 1, verOnly: false, taggedOnly: false, tagSet: new Set(),
+  srcOn: { web: true, api: true, csv: true },   // filtro por fuente: las categorías siguen calculadas con el caso completo
   hidden: new Set(), isolate: null, forceShow: new Set(), selected: new Set(), hover: null,
   path: null, pathFrom: "", pathTo: "",
   emph: true,            // destacar coincidencias (recíprocos y comunes) atenuando el resto
@@ -108,7 +109,7 @@ function onStorageChange(changes, area) {
 function visibleTest(nd) {
   const n = nd.n;
   if (st.forceShow.has(nd.id)) return true;
-  if (st.ego) return st.ego.set.has(nd.id) && (nd.id === st.ego.id || (!st.hidden.has(nd.id) && st.catOn[n.category]));
+  if (st.ego) return st.ego.set.has(nd.id) && (nd.id === st.ego.id || (!st.hidden.has(nd.id) && st.catOn[n.category] && (n.isTarget || srcAllOn() || [...n.srcSet].some(k => st.srcOn[k]))));
   if (st.hidden.has(nd.id)) return false;
   if (st.isolate && !st.isolate.has(nd.id)) return false;
   if (!st.catOn[n.category]) return false;
@@ -117,16 +118,21 @@ function visibleTest(nd) {
   for (const t of n.targets.keys()) if (!st.targetOff.has(t)) { linked = true; break; }
   if (!linked) return false;
   if (n.targetCount < st.minT) return false;
+  if (!srcAllOn() && ![...n.srcSet].some(k => st.srcOn[k])) return false;
   if (st.verOnly && !n.verified) return false;
   if (st.taggedOnly && !n.tag) return false;
   if (st.tagSet.size && !st.tagSet.has(n.tag)) return false;
   return true;
 }
 
+const srcAllOn = () => Object.values(st.srcOn).every(Boolean);
+const srcAny = set => { for (const k of set) if (st.srcOn[k]) return true; return false; };
 function applyFilters(reheatSim = true, seed = true) {
   for (const nd of N) nd.vis = visibleTest(nd);
   visN = N.filter(n => n.vis);
-  visE = E.filter(e => e.s.vis && e.t.vis);
+  // Cada sentido se muestra si alguna de sus fuentes está activa: una sola flecha por relación dirigida.
+  for (const ed of E) { ed.ab = ed.e.ab && srcAny(ed.e.srcAB); ed.ba = ed.e.ba && srcAny(ed.e.srcBA); ed.mut = ed.ab && ed.ba; }
+  visE = E.filter(e => e.s.vis && e.t.vis && (e.ab || e.ba));
   for (const nd of N) nd.deg = 0;
   for (const e of visE) { e.s.deg += 1; e.t.deg += 1; }
   for (const nd of N) { nd.r = radiusOf(nd); nd.color = colorOf(nd); nd.charge = nd.n.isTarget ? -700 : -40 - nd.n.targetCount * 15; }
@@ -516,7 +522,7 @@ function draw(c, w, h, dpr, v, opts = {}) {
       const s = ed.s, t = ed.t;
       if ((s.x < wx0 && t.x < wx0) || (s.x > wx1 && t.x > wx1) || (s.y < wy0 && t.y < wy0) || (s.y > wy1 && t.y > wy1)) continue;
       if (fEdges) (fEdges.has(ed) ? groups.hi : groups.dim).push(ed);
-      else (ed.e.mutual ? groups.mutual : groups.one).push(ed);
+      else (ed.mut ? groups.mutual : groups.one).push(ed);
     }
     const stroke = (list, color, width) => { if (!list.length) return; c.beginPath(); for (const ed of list) { c.moveTo(ed.s.x, ed.s.y); c.lineTo(ed.t.x, ed.t.y); } c.strokeStyle = color; c.lineWidth = width; c.stroke(); };
     const many = visE.length > 6000;
@@ -524,8 +530,8 @@ function draw(c, w, h, dpr, v, opts = {}) {
     stroke(groups.one, many ? "rgba(140,160,230,0.10)" : "rgba(140,160,230,0.22)", lw);
     stroke(groups.mutual, many ? "rgba(0,236,250,0.18)" : "rgba(0,236,250,0.38)", lw * 1.2);
     if (groups.hi.length) {
-      stroke(groups.hi.filter(e => !e.e.mutual), st.path ? "rgba(255,255,255,0.95)" : "rgba(200,215,255,0.75)", lw * (st.path ? 3 : 1.6));
-      stroke(groups.hi.filter(e => e.e.mutual), st.path ? "rgba(255,255,255,0.95)" : "rgba(0,236,250,0.95)", lw * (st.path ? 3 : 2));
+      stroke(groups.hi.filter(e => !e.mut), st.path ? "rgba(255,255,255,0.95)" : "rgba(200,215,255,0.75)", lw * (st.path ? 3 : 1.6));
+      stroke(groups.hi.filter(e => e.mut), st.path ? "rgba(255,255,255,0.95)" : "rgba(0,236,250,0.95)", lw * (st.path ? 3 : 2));
     }
     // Flechas de dirección (aristas no recíprocas)
     if (st.arrows) {
@@ -533,8 +539,8 @@ function draw(c, w, h, dpr, v, opts = {}) {
       const as = 7 / k;
       c.beginPath();
       for (const ed of list) {
-        if (ed.e.mutual) continue;
-        const [from, to] = ed.e.ab ? [ed.s, ed.t] : [ed.t, ed.s];   // ed.s corresponde siempre a e.a
+        if (ed.mut) continue;
+        const [from, to] = ed.ab ? [ed.s, ed.t] : [ed.t, ed.s];   // ed.s corresponde siempre a e.a
         const dx = to.x - from.x, dy = to.y - from.y, L = Math.hypot(dx, dy); if (L < to.r + as) continue;
         const ux = dx / L, uy = dy / L, px = to.x - ux * (to.r + 1.5 / k), py = to.y - uy * (to.r + 1.5 / k);
         c.moveTo(px, py); c.lineTo(px - ux * as - uy * as * .45, py - uy * as + ux * as * .45); c.lineTo(px - ux * as + uy * as * .45, py - uy * as - ux * as * .45); c.closePath();
@@ -771,13 +777,17 @@ function focusNode(id, select = true) {
   if (select) { st.selected.clear(); st.selected.add(id); st.path = null; renderDetails(); }
   centerOn(nd); dirty = true;
 }
+function openApi(username, mode) {
+  const url = chrome.runtime.getURL(`api.html#owner=${encodeURIComponent(username)}&mode=${mode}`);
+  chrome.windows.create({ url, type: "popup", width: 640, height: 820 }).catch(() => chrome.tabs.create({ url }));
+}
 function openProfile(nd) { window.open(`https://x.com/${encodeURIComponent(nd.n.username)}/`, "_blank", "noopener,noreferrer"); }
 
 /* =================== Tooltip y menú contextual =================== */
 const avatarHtml = (n, cls = "") => (n.avatar ? `<img src="${n.avatar}" alt="" class="${cls}">` : n.avatarUrl ? `<img src="${esc(n.avatarUrl)}" referrerpolicy="no-referrer" alt="" class="${cls}">` : `<span class="ph ${cls}">${esc(n.username[0].toUpperCase())}</span>`);
 function showTip(nd, sx, sy) {
   const tip = $("tip"), n = nd.n, cat = CATEGORIES[n.category];
-  tip.innerHTML = `${avatarHtml(n)}<b>${n.isTarget ? "@" : ""}${esc(n.username)}${n.verified ? " <span style='color:#00ecfa'>✔</span>" : ""}</b><small>${esc(n.displayName || "—")}</small><span><span class="pill" style="color:${cat.color}">${cat.label}</span>${n.tag ? ` <span class="pill" style="color:${TAGS[n.tag].color}">${TAGS[n.tag].label}</span>` : ""}</span>${n.isTarget ? `<div class="rel">Objetivo · ${fmt(nd.deg)} conexiones visibles</div>` : `<div class="rel">${esc(n.relationText)}</div>`}${n.note ? `<div class="rel">📝 ${esc(n.note.slice(0, 140))}</div>` : ""}`;
+  tip.innerHTML = `${avatarHtml(n)}<b>${n.isTarget ? "@" : ""}${esc(n.username)}${n.verified ? " <span style='color:#00ecfa'>✔</span>" : ""}</b><small>${esc(n.displayName || "—")}</small><span><span class="pill" style="color:${cat.color}">${cat.label}</span>${n.tag ? ` <span class="pill" style="color:${TAGS[n.tag].color}">${TAGS[n.tag].label}</span>` : ""}</span>${n.isTarget ? `<div class="rel">Objetivo · ${fmt(nd.deg)} conexiones visibles</div>` : `<div class="rel">${esc(n.relationText)}</div><div class="rel">Fuentes: ${esc(RIR.srcText(n.srcSet) || "—")}${n.xid ? ` · ID ${esc(n.xid)}` : ""}</div>`}${n.note ? `<div class="rel">📝 ${esc(n.note.slice(0, 140))}</div>` : ""}`;
   tip.hidden = false;
   const tw = tip.offsetWidth, th = tip.offsetHeight;
   tip.style.left = Math.min(W - tw - 8, sx + 16) + "px";
@@ -791,7 +801,7 @@ function showCtx(nd, sx, sy) {
   let html = "";
   if (nd) {
     html += `<div class="hd">${sel.length > 1 ? `${fmt(sel.length)} perfiles seleccionados` : "@" + esc(nd.n.username)}</div>`;
-    if (sel.length <= 1) html += `<button data-c="open">Abrir en X <kbd>doble clic</kbd></button><button data-c="copy">Copiar username</button><button data-c="copyurl">Copiar URL del perfil</button><hr>`;
+    if (sel.length <= 1) html += `<button data-c="open">Abrir en X <kbd>doble clic</kbd></button><button data-c="copy">Copiar username</button><button data-c="copyurl">Copiar URL del perfil</button><button data-c="api">Ampliar desde API…</button><hr>`;
     if (sel.length <= 1) html += `<button data-c="ego:all">◎ Centrar vista en este perfil <kbd>E</kbd></button><button data-c="ego:mutual">◎ Solo sus recíprocos (coincidentes) <kbd>R</kbd></button>${nd.n.isTarget && M.targetIds.length > 1 ? `<button data-c="ego:common">◎ Solo comunes con otros objetivos</button>` : ""}<hr>`;
     html += `<button data-c="neigh">Seleccionar vecindario</button><button data-c="isolate">Aislar vecindario <kbd>N</kbd></button>${st.isolate ? `<button data-c="expand">Expandir vecinos en la vista aislada</button>` : ""}<button data-c="pin">${nd.fx != null ? "Soltar" : "Fijar"} posición <kbd>P</kbd></button><button data-c="hide">Ocultar <kbd>H</kbd></button><button data-c="hideOthers">Ocultar todo lo demás</button><hr>`;
     html += TAG_KEYS.map((t, i) => `<button data-c="tag:${t}"><span><i class="dot" style="background:${TAGS[t].color}"></i> ${TAGS[t].label}</span><kbd>${i + 1}</kbd></button>`).join("") + `<button data-c="tag:">Quitar etiqueta <kbd>0</kbd></button>`;
@@ -835,6 +845,7 @@ async function command(c, nd) {
   else if (c === "report") doExport("report");
   else if (c.startsWith("ego:") && nd) enterEgo(nd.id, c.slice(4));
   else if (c === "unego") exitEgo();
+  else if (c === "api" && nd) openApi(nd.n.username, "both");
   dirty = true;
 }
 
@@ -894,6 +905,12 @@ function buildSidebar() {
   $("minT").max = maxT; if (st.minT > maxT) st.minT = 1; $("minT").value = st.minT; $("minTVal").textContent = st.minT;
   $("minT").disabled = maxT < 2;
   buildTagFilter();
+  buildSourceFilter();
+}
+function buildSourceFilter() {
+  const cnt = { web: 0, api: 0, csv: 0 };
+  for (const e of M.edges.values()) { if (e.ab) for (const k of e.srcAB) cnt[k]++; if (e.ba) for (const k of e.srcBA) cnt[k]++; }
+  $("srcFilter").innerHTML = Object.entries(SOURCES).map(([k, s]) => `<label class="chk" title="${esc(s.label)}"><input type="checkbox" data-src="${k}" ${st.srcOn[k] ? "checked" : ""}><i class="dot" style="background:${s.color}"></i> ${esc(s.label)} <b style="margin-left:auto;color:var(--muted);font-weight:600">${fmt(cnt[k])}</b></label>`).join("");
 }
 function buildTagFilter() {
   $("tagFilter").innerHTML = TAG_KEYS.map(t => `<span class="pill ${st.tagSet.has(t) ? "on" : ""}" data-tag="${t}" style="color:${TAGS[t].color}">${TAGS[t].label} <b>${[...M.nodes.values()].filter(n => n.tag === t).length}</b></span>`).join("");
@@ -905,7 +922,7 @@ function updateLegendCounts() {
 function updateHiddenInfo() { $("hiddenInfo").hidden = !st.hidden.size; $("hiddenTxt").textContent = `${fmt(st.hidden.size)} perfiles ocultos manualmente`; }
 function updateIsoInfo() { $("isoInfo").hidden = !st.isolate; $("isoCount").textContent = st.isolate ? fmt(visN.length) : ""; }
 function updateStatus() {
-  $("status").innerHTML = `<b>${fmt(visN.length)}</b> perfiles · <b>${fmt(visE.length)}</b> relaciones visibles · zoom ${view.k.toFixed(2)}× · ${st.ego ? `vista centrada en @${esc(byId.get(st.ego.id)?.n.username || "")}` : st.layout === "force" ? (st.running && !st.paused ? "disposición en curso…" : "disposición estable") : st.layout === "cluster" ? "agrupada" : "anillos"}${st.selected.size ? ` · <b>${fmt(st.selected.size)}</b> seleccionados` : ""}`;
+  $("status").innerHTML = `<b>${fmt(visN.length)}</b> perfiles · <b>${fmt(visE.length)}</b> relaciones visibles · zoom ${view.k.toFixed(2)}× · ${st.ego ? `vista centrada en @${esc(byId.get(st.ego.id)?.n.username || "")}` : st.layout === "force" ? (st.running && !st.paused ? "disposición en curso…" : "disposición estable") : st.layout === "cluster" ? "agrupada" : "anillos"}${st.selected.size ? ` · <b>${fmt(st.selected.size)}</b> seleccionados` : ""}${srcAllOn() ? "" : ` · fuentes: ${Object.keys(st.srcOn).filter(k => st.srcOn[k]).map(k => SOURCES[k].short).join(" + ") || "ninguna"}`}`;
 }
 function updateSimButton() { $("simToggle").textContent = st.running && !st.paused ? "⏸ Pausar" : "▶ Animar"; $("simToggle").disabled = st.layout !== "force"; }
 function toggleSim() { if (st.layout !== "force") return; if (st.running && !st.paused) { st.paused = true; } else { st.paused = false; reheat(Math.max(st.alpha, 0.3)); } updateSimButton(); }
@@ -926,19 +943,23 @@ function renderDetails() {
 function nodePanel(nd) {
   const n = nd.n, cat = CATEGORIES[n.category];
   const border = n.tag ? TAGS[n.tag].color : nd.color;
-  const neigh = nd.adj.map(ed => { const o = ed.s === nd ? ed.t : ed.s; const out = ed.e.a === nd.id ? ed.e.ab : ed.e.ba, inn = ed.e.a === nd.id ? ed.e.ba : ed.e.ab; return { o, out, inn }; })
+  const neigh = nd.adj.map(ed => { const o = ed.s === nd ? ed.t : ed.s; const out = ed.e.a === nd.id ? ed.e.ab : ed.e.ba, inn = ed.e.a === nd.id ? ed.e.ba : ed.e.ab; return { o, out, inn, ed }; })
     .sort((a, b) => (b.o.n.isTarget - a.o.n.isTarget) || b.o.n.targetCount - a.o.n.targetCount || a.o.id.localeCompare(b.o.id));
   const arrow = (out, inn) => out && inn ? "⇄" : out ? "→" : "←";
   const arrowTitle = (out, inn, o) => out && inn ? "Se siguen mutuamente" : out ? `@${n.username} sigue a @${o}` : `@${o} sigue a @${n.username}`;
-  const srcs = n.sources.slice(0, 8).map(s => `${s.relation === "followers" ? "Seguidores" : "Seguidos"} de @${esc(s.owner)}${s.position ? ` (nº ${s.position})` : ""}`).join("<br>");
+  const srcs = n.sources.slice(0, 12).map(s => `<span class="src" style="color:${SOURCES[s.source]?.color}">${esc(SOURCES[s.source]?.short || s.source)}</span> ${s.relation === "followers" ? "Seguidores" : "Seguidos"} de @${esc(s.owner)}${s.position && s.source === "web" ? ` (nº ${s.position})` : ""}${s.page ? ` · pág. ${s.page}` : ""}${s.source !== "web" ? ` · ${esc(s.provider)}` : ""}<br><small>${esc(s.capturedAt || "")} UTC</small>`).join("<br>") + (n.sources.length > 12 ? `<br><small>… y ${fmt(n.sources.length - 12)} observaciones más</small>` : "");
+  const edSrc = (ed, forward) => RIR.srcText(forward ? ed.e.srcAB : ed.e.srcBA);
   return `<div class="d-card">
     <div class="d-head">${n.avatar ? `<img src="${n.avatar}" style="border-color:${border}" alt="">` : n.avatarUrl ? `<img src="${esc(n.avatarUrl)}" referrerpolicy="no-referrer" style="border-color:${border}" alt="">` : `<span class="ph" style="border-color:${border};color:${nd.color}">${esc(n.username[0].toUpperCase())}</span>`}
       <div class="u"><a href="https://x.com/${esc(n.username)}/" target="_blank" rel="noopener noreferrer">@${esc(n.username)}</a>${n.verified ? " <span style='color:#00ecfa' title='Verificado'>✔</span>" : ""}</div>
       <small>${esc(n.displayName || "Sin nombre visible")}</small>
       <span><span class="pill" style="color:${cat.color}">${cat.label}</span></span></div>
-    <div class="kv"><span>Objetivos conectados</span><b>${n.isTarget ? "— (objetivo)" : n.targetCount}</b><span>Conexiones (grado)</span><b>${fmt(n.degree)}</b><span>Primera captura</span><b>${esc(fmtDate(n.firstSeen) || "—")}</b>${!n.isTarget ? `<span>Fuente</span><b style="font-weight:400">${srcs}</b>` : ""}${n.isTarget && DATA.targets[nd.id] ? targetKv(nd.id) : ""}</div>
+    <div class="kv"><span>Objetivos conectados</span><b>${n.isTarget ? "— (objetivo)" : n.targetCount}</b><span>Conexiones (grado)</span><b>${fmt(n.degree)}</b><span>Primera captura</span><b>${esc(fmtDate(n.firstSeen) || "—")}</b>${n.xid ? `<span>ID X</span><b>${esc(n.xid)}</b>` : ""}${n.conflict ? `<span>Conciliación</span><b style="color:#ffc233;font-weight:400">Mismo @usuario con IDs distintos: no se fusiona</b>` : ""}${n.aliases?.length ? `<span>Otros @usuario (mismo ID)</span><b style="font-weight:400">${n.aliases.map(esc).join(", ")}</b>` : ""}${!n.isTarget ? `<span>Observaciones</span><b style="font-weight:400">${srcs}</b>` : ""}${n.isTarget && DATA.targets[nd.id] ? targetKv(nd.id) : ""}</div>
     <div class="sec-title">Ampliar el caso desde @${esc(n.username)}</div>
-    <div class="btns"><button data-d="expand" data-mode="followers">Capturar seguidores</button><button data-d="expand" data-mode="following">Capturar seguidos</button><button class="pri full" data-d="expand" data-mode="both">Capturar ambas listas</button></div>
+    <div class="btns"><button data-d="expand" data-mode="followers">Capturar seguidores</button><button data-d="expand" data-mode="following">Capturar seguidos</button><button class="pri full" data-d="expand" data-mode="both">Capturar ambas listas en X</button></div>
+    <div class="sec-title">Ampliar desde API</div>
+    ${apiSummary(nd.id)}
+    <div class="btns"><button data-d="api" data-mode="followers">Seguidores</button><button data-d="api" data-mode="following">Seguidos</button><button class="mag full" data-d="api" data-mode="both">Ampliar desde API · ambas listas</button></div>
     <div class="btns"><button class="pri" data-d="open">Abrir en X</button><button data-d="center">Centrar</button><button class="mag" data-d="egoAll" title="Este perfil en el centro con todas sus relaciones (E)">◎ Vista centrada</button><button class="mag" data-d="egoMutual" title="Solo los perfiles que le siguen y a los que sigue a la vez (R)">◎ Recíprocos${nd.n.isTarget ? ` (${fmt(M.targetStats.get(nd.id)?.mutual || 0)})` : ""}</button><button data-d="isolate">Aislar vecindario</button><button data-d="pin">${nd.fx != null ? "Soltar" : "Fijar"}</button><button data-d="hide">Ocultar</button><button data-d="pathFrom">${st.pathFrom === nd.id ? "✓ Origen de ruta" : "Origen de ruta"}</button>${st.pathFrom && st.pathFrom !== nd.id ? `<button class="full mag" data-d="pathTo">Ruta desde @${esc(byId.get(st.pathFrom)?.n.username || "")} hasta aquí</button>` : ""}</div>
     <div class="sec-title">Etiqueta</div>
     <select id="dTag">${Object.entries(TAGS).map(([k, t]) => `<option value="${k}" ${n.tag === k ? "selected" : ""}>${t.label}</option>`).join("")}</select>
@@ -946,7 +967,16 @@ function nodePanel(nd) {
     <textarea id="dNote" placeholder="Observaciones, identificación, vínculos… (se guarda al salir del campo)">${esc(n.note)}</textarea>
   </div>
   <div class="d-card"><div class="sec-title">Relaciones (${fmt(neigh.length)})</div>
-    <div class="rels list">${neigh.slice(0, 300).map(({ o, out, inn }) => `<div class="relrow" data-focus="${esc(o.id)}" title="${esc(arrowTitle(out, inn, o.n.username))}"><span class="arrow">${arrow(out, inn)}</span><i class="dot" style="background:${o.color}"></i><span class="who">${o.n.isTarget ? "<b>@" + esc(o.n.username) + "</b>" : esc(o.n.username)} <small style="color:#9db3e6">${esc(o.n.displayName)}</small></span></div>`).join("")}${neigh.length > 300 ? `<div style="color:#9db3e6;font-size:11px;padding:4px">… y ${fmt(neigh.length - 300)} más (usa la Tabla filtrando por objetivo)</div>` : ""}</div></div>`;
+    <div class="rels list">${neigh.slice(0, 300).map(({ o, out, inn, ed }) => `<div class="relrow" data-focus="${esc(o.id)}" title="${esc(arrowTitle(out, inn, o.n.username))}"><span class="arrow">${arrow(out, inn)}</span><i class="dot" style="background:${o.color}"></i><span class="who">${o.n.isTarget ? "<b>@" + esc(o.n.username) + "</b>" : esc(o.n.username)} <small style="color:#9db3e6">${esc(o.n.displayName)}</small></span><small class="srcs">${esc([out ? "→ " + edSrc(ed, ed.e.a === nd.id) : "", inn ? "← " + edSrc(ed, ed.e.a !== nd.id) : ""].filter(Boolean).join(" · "))}</small></div>`).join("")}${neigh.length > 300 ? `<div style="color:#9db3e6;font-size:11px;padding:4px">… y ${fmt(neigh.length - 300)} más (usa la Tabla filtrando por objetivo)</div>` : ""}</div></div>`;
+}
+function apiSummary(id) {
+  const rows = ["followers", "following"].map(rel => {
+    const c = RIR.coverageInfo(DATA, id, rel), api = c.api_caps[0];
+    if (!api && !c.union) return "";
+    const st = api ? ({ collecting: "en curso", paused: "pausada", completed: "finalizada" }[api.status] || api.status) : "sin consultar";
+    return `<div class="apirow"><b>${rel === "followers" ? "Seguidores" : "Seguidos"}</b> · X ${fmt(c.web)} · API ${fmt(c.api)} · añadidas ${fmt(c.added)}${c.declared != null ? ` · declarados ${fmt(c.declared)}` : ""}<br><small>${api ? `${esc(api.providerLabel)} ${st}${api.job ? ` · ${fmt(api.job.pages)} págs.` : ""}${api.reason ? ` · ${esc(api.reason)}` : ""}` : "API sin consultar"}<br>${esc(c.status)}</small></div>`;
+  }).join("");
+  return rows || `<div class="apirow"><small>Consulta una lista paginada del proveedor e incorpórala a este objetivo sin borrar la captura web. Antes de iniciar se indica qué proveedor recibirá el @usuario.</small></div>`;
 }
 function targetKv(id) {
   const t = DATA.targets[id], cf = DATA.captures[`${id}|followers`], cg = DATA.captures[`${id}|following`];
@@ -1041,6 +1071,7 @@ $("details").addEventListener("click", async e => {
       finally { b.disabled=false; }
       break;
     }
+    case "api": openApi(nd.n.username, b.dataset.mode); break;
     case "open": openProfile(nd); break;
     case "center": centerOn(nd); break;
     case "egoAll": enterEgo(nd.id, "all"); break;
@@ -1058,7 +1089,7 @@ $("details").addEventListener("click", async e => {
     case "pathTo": findPath(st.pathFrom, nd.id); break;
     case "selCommon": { let common = null; for (const n of sel) { const s = new Set(n.adj.map(ed => (ed.s === n ? ed.t : ed.s).id)); common = common ? new Set([...common].filter(x => s.has(x))) : s; } st.selected = common; renderDetails(); break; }
     case "tableSel": location.href = `results.html?ids=${encodeURIComponent(sel.slice(0, 2000).map(n => n.id).join(","))}`; break;
-    case "csvSel": RIR.exportBlob(RIR.buildNodesCsv(sel.map(n => n.n)), `${RIR.filePrefix(DATA.caseMeta)}_seleccion.csv`, { tipo: "csv_seleccion_grafo", perfiles: sel.length }); break;
+    case "csvSel": RIR.exportBlob(RIR.buildNodesCsv(sel.map(n => n.n), M), `${RIR.filePrefix(DATA.caseMeta)}_seleccion.csv`, { tipo: "csv_seleccion_grafo", perfiles: sel.length }); break;
     case "pathGo": {
       const find = v => { v = v.trim().replace(/^@/, "").toLowerCase(); return byId.has(v) ? v : ""; };
       const a = find($("pFrom").value), bb = find($("pTo").value);
@@ -1110,6 +1141,7 @@ function bindUI() {
   $("minT").addEventListener("input", e => { st.minT = Number(e.target.value); $("minTVal").textContent = st.minT; applyFilters(); });
   $("fVer").addEventListener("change", e => { st.verOnly = e.target.checked; applyFilters(); });
   $("fTagged").addEventListener("change", e => { st.taggedOnly = e.target.checked; applyFilters(); });
+  $("srcFilter").addEventListener("change", e => { const k = e.target.dataset.src; if (!k) return; st.srcOn[k] = e.target.checked; if (st.ego) st.ego.set = egoSet(byId.get(st.ego.id), st.ego.mode); applyFilters(); });
   $("tagFilter").addEventListener("click", e => { const p = e.target.closest("[data-tag]"); if (!p) return; const t = p.dataset.tag; st.tagSet.has(t) ? st.tagSet.delete(t) : st.tagSet.add(t); p.classList.toggle("on"); applyFilters(); });
   $("unhide").onclick = () => command("unhide");
   $("unisolate").onclick = () => command("unisolate");
@@ -1234,7 +1266,7 @@ async function doExport(kind) {
     }
     const map = {
       "xlsx": () => [RIR.buildExcel(viewData), `${prefix}_grafo${suffix}.xlsx`, { tipo: "excel_grafo_visible" }],
-      "csv-nodes": () => [RIR.buildNodesCsv(visN.map(n => viewData.model.nodes.get(n.id))), `${prefix}_perfiles${suffix}.csv`, { tipo: "csv_perfiles_grafo" }],
+      "csv-nodes": () => [RIR.buildNodesCsv(visN.map(n => viewData.model.nodes.get(n.id)), viewData.model), `${prefix}_perfiles${suffix}.csv`, { tipo: "csv_perfiles_grafo" }],
       "csv-edges": () => [RIR.buildEdgesCsv(viewData.model, ids), `${prefix}_aristas${suffix}.csv`, { tipo: "csv_aristas_grafo" }],
       "gexf": () => [RIR.buildGexf(viewData.model, ids, positions, DATA.caseMeta), `${prefix}${suffix}.gexf`, { tipo: "gexf_posiciones" }],
       "graphml": () => [RIR.buildGraphml(viewData.model, ids), `${prefix}${suffix}.graphml`, { tipo: "graphml" }]

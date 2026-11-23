@@ -20,7 +20,7 @@
     <div class="menu" id="exportMenu">
       <button class="pri" id="exportBtn">Exportar ▾</button>
       <div class="menu-list">
-        <button data-exp="full-case">Exportar caso completo (.zip)<small>Todos los objetivos y listas, Excel, informe, grafos intercambiables, registro y caso JSON.</small></button>
+        <button data-exp="full-case">Exportar caso completo (.zip)<small>Todos los objetivos y listas, Excel, informe, grafos intercambiables, registro y caso JSON, con procedencia y cobertura por fuente.</small></button>
         <button data-exp="zip">Exportar vista del grafo (.zip)<small>Excel, informe, PNG, CSV, GEXF, GraphML, y SHA256SUMS. El grafo completo incluye el caso JSON</small></button>
         <button data-exp="report">Informe HTML / PDF<small>Imagen del grafo, cobertura, comunes, recíprocos y huellas</small></button>
         <hr>
@@ -59,6 +59,7 @@
         <label class="chk"><input type="checkbox" id="fVer"> Solo verificados</label>
         <label class="chk"><input type="checkbox" id="fTagged"> Solo etiquetados</label>
         <div id="tagFilter" class="tagchips"></div>
+        <div class="srcbox"><span>Fuente de la relación</span><div id="srcFilter" class="srcfilter"></div><small class="hint">Oculta relaciones según su origen. Categorías, recíprocos y comunes se calculan siempre con el caso completo.</small></div>
         <div class="hiddenInfo" id="hiddenInfo" hidden><span id="hiddenTxt"></span> <button id="unhide" class="ghost">Mostrar</button></div>
         <div class="hiddenInfo" id="isoInfo" hidden><span>Vista aislada: <b id="isoCount"></b> perfiles</span> <button id="unisolate" class="ghost">Salir</button></div>
       </section>

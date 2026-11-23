@@ -356,6 +356,7 @@
       else if (id === "fin") await finishCapture();
       else if (id === "graph") await send({ type: "OPEN_PAGE", page: "graph.html", hash: `ego=${encodeURIComponent(context().owner.toLowerCase())}` });
       else if (id === "table") await send({ type: "OPEN_PAGE", page: "results.html" });
+      else if (id === "api") await send({ type: "OPEN_PAGE", page: "api.html", hash: `owner=${encodeURIComponent(context().owner)}&mode=${context().relation || "both"}` });
     } catch (err) { flash(err.message); }
     finally { ui.busy = false; render(); }
   }
@@ -384,7 +385,7 @@
     const relTxt = REL_TXT[ctx.relation] || "—";
     const caps = ui.status?.captures || {};
     const ownerKey = ctx.owner.toLowerCase();
-    const listChip = rel => { const c = caps[`${ownerKey}|${rel}`]; return `<span class="${c?.status === "completed" ? "done" : ""}">${REL_TXT[rel]}: ${c ? c.count.toLocaleString("es-ES") + (c.status === "completed" ? " ✓" : "") : "—"}</span>`; };
+    const listChip = rel => { const c = caps[`${ownerKey}|${rel}`]; const api = Object.entries(caps).filter(([k, v]) => k.startsWith(`${ownerKey}|${rel}|`) && v.source === "api").map(([, v]) => v)[0]; return `<span class="${c?.status === "completed" ? "done" : ""}">${REL_TXT[rel]}: ${c ? c.count.toLocaleString("es-ES") + (c.status === "completed" ? " ✓" : "") : "—"}${api ? ` · API ${api.count.toLocaleString("es-ES")}${api.status === "collecting" ? "…" : ""}` : ""}</span>`; };
     let body = `<div class="ctx">Objetivo <strong>@${esc(ctx.owner)}</strong>${ctx.relation ? ` · ${relTxt}` : ""} ${sessionOn ? '<span class="live"><span class="dot"></span>capturando</span>' : ""}${ui.status?.caseMeta?.caseRef ? `<br><span class="muted">Caso ${esc(ui.status.caseMeta.caseRef)}</span>` : `<br><span class="muted">Sin referencia de caso (defínela en el popup)</span>`}</div>`;
     body += `<div class="lists">${listChip("followers")}${listChip("following")}</div>`;
     const flow = ui.status?.flow;
@@ -395,10 +396,12 @@
     if (!ctx.relation) {
       body += `<div class="btns"><button data-act="profile" class="a pri">Guardar ficha del perfil</button><a class="a" href="/${esc(ctx.owner)}/followers">Ver seguidores</a><a class="a" href="/${esc(ctx.owner)}/following">Ver seguidos</a></div>`;
       body += `<div class="step"><b>Paso 1.</b> Pulsa en <b>seguidores</b> o <b>seguidos</b> del perfil para abrir la lista.</div>`;
-      if (caps[`${ownerKey}|followers`] || caps[`${ownerKey}|following`]) body += `<div class="btns"><button class="a mag full" data-act="graph">Ver @${esc(ctx.owner)} en el grafo</button></div>`;
+      body += `<div class="btns"><button class="a full" data-act="api" title="Obtener listas paginadas de un proveedor externo. Antes de iniciar se indica qué proveedor recibirá el @usuario.">Ampliar desde API…</button></div>`;
+      if (Object.keys(caps).length) body += `<div class="btns"><button class="a mag full" data-act="graph">Ver @${esc(ctx.owner)} en el grafo</button></div>`;
     } else {
       body += `<div class="num"><span>Capturados <b>${count.toLocaleString("es-ES")}</b>${declared ? ` / ${declared.toLocaleString("es-ES")} declarados` : ""}</span><span>${pct != null ? pct + " %" : ""}</span></div>`;
       body += `<div class="bar"><i style="width:${pct ?? 0}%"></i></div>`;
+      if (ui.endReached && pct != null && pct < 98) body += `<div class="btns"><button class="a full" data-act="api">Ampliar esta lista desde API…</button></div>`;
       if (cap && cap.maxRecords && count >= cap.maxRecords) body += `<div class="warn">Límite de ${cap.maxRecords.toLocaleString("es-ES")} cuentas alcanzado. Para seguir, amplía el límite de perfiles por lista en Ajustes.</div>`;
       if (other) body += `<div class="muted">Hay otra captura abierta (@${esc(other.owner)} · ${REL_TXT[other.relation]}). Al iniciar aquí se pausará.</div>`;
       if (sessionOn) {

@@ -114,7 +114,7 @@ async function renderTargets() {
   const box = $("targets");
   const byOwner = Object.create(null);
   for (const t of Object.values(status.targets)) byOwner[t.username.toLowerCase()] = {owner:t.username, caps:{}};
-  for (const c of Object.values(status.captures)) (byOwner[c.owner.toLowerCase()] ||= { owner: c.owner, caps: {} }).caps[c.relation] = c;
+  for (const c of Object.values(status.captures)) { const o = (byOwner[c.owner.toLowerCase()] ||= { owner: c.owner, caps: {} }); if ((c.source || "web") === "web") o.caps[c.relation] = c; else (o.ext ||= []).push(c); }
   const owners = Object.values(byOwner).sort((a, b) => a.owner.localeCompare(b.owner));
   $("tcount").textContent = owners.length ? `(${owners.length})` : "";
   $("graph").disabled = !owners.length;
@@ -129,7 +129,7 @@ async function renderTargets() {
       const d = rel === "followers" ? t.followersDeclared : t.followingDeclared;
       return `<span class="chip ${c.status === "collecting" ? "on" : c.status === "completed" ? "ok" : ""}" title="${c.status === "completed" ? "Finalizada" : c.status === "collecting" ? "Abierta" : "Pausada"}">${REL[rel]}: ${fmt(c.count)}${d ? `/${fmt(d)}` : ""}<button data-del="${esc(o.owner)}|${rel}" title="Borrar esta lista">×</button></span>`;
     };
-    return `<div class="t">${av ? `<img src="${av}" alt="">` : `<span class="ph">${esc(o.owner[0].toUpperCase())}</span>`}<div class="u"><a href="https://x.com/${esc(o.owner)}/" target="_blank">@${esc(o.owner)}</a><button class="ego" data-ego="${esc(o.owner.toLowerCase())}" title="Ver en el grafo con este perfil en el centro">◎ grafo</button></div><div class="l">${chip("followers")}${chip("following")}</div></div>`;
+    return `<div class="t">${av ? `<img src="${av}" alt="">` : `<span class="ph">${esc(o.owner[0].toUpperCase())}</span>`}<div class="u"><a href="https://x.com/${esc(o.owner)}/" target="_blank">@${esc(o.owner)}</a><button class="ego" data-ego="${esc(o.owner.toLowerCase())}" title="Ver en el grafo con este perfil en el centro">◎ grafo</button></div><div class="l">${chip("followers")}${chip("following")}${(o.ext || []).map(c => `<span class="chip ${c.status === "collecting" ? "on" : c.status === "completed" ? "ok" : ""}" title="${esc(c.reason || "")}">${c.source === "csv" ? "CSV" : "API"} ${REL[c.relation]}: ${fmt(c.count)}</span>`).join("")}</div></div>`;
   }).join("");
   box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const [owner, relation] = b.dataset.del.split("|");

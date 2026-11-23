@@ -79,11 +79,13 @@ function renderTargets() {
     const line = rel => {
       const c = data.captures[`${id}|${rel}`], d = rel === "followers" ? t.followersDeclared : t.followingDeclared;
       const pct = c && d ? Math.min(100, Math.round(c.count / d * 100)) : null;
-      return `<div class="cv"><span>${rel === "followers" ? "Seguidores" : "Seguidos"}</span><div class="bar"><i style="width:${c ? (pct ?? 100) : 0}%"></i></div><span>${c ? fmt(c.count) : "—"}${d ? ` / ${fmt(d)}` : ""}${pct != null ? ` · ${pct}%` : ""}</span></div>`;
+      const cv = RIR.coverageInfo(data, id, rel);
+      const ext = cv.api || cv.csv ? `<div class="cv ext">X <b>${fmt(cv.web)}</b> · API <b>${fmt(cv.api)}</b>${cv.csv ? ` · CSV <b>${fmt(cv.csv)}</b>` : ""} · añadidas <b>${fmt(cv.added)}</b> · total <b>${fmt(cv.union)}</b>${d ? ` / ${fmt(d)}` : ""} · ${esc(cv.status)}</div>` : "";
+      return `<div class="cv"><span>${rel === "followers" ? "Seguidores" : "Seguidos"}</span><div class="bar"><i style="width:${c ? (pct ?? 100) : 0}%"></i></div><span>${c ? fmt(c.count) : "—"}${d ? ` / ${fmt(d)}` : ""}${pct != null ? ` · ${pct}%` : ""}</span></div>${ext}`;
     };
     const img = n.avatar ? `<img src="${n.avatar}" alt="">` : `<span class="ph">${esc(n.username[0].toUpperCase())}</span>`;
     const s = data.model.targetStats.get(id) || {};
-    return `<div class="tg">${img}<div class="n"><a href="https://x.com/${esc(n.username)}/" target="_blank" rel="noopener noreferrer">@${esc(n.username)}</a><small>${esc(t.displayName || "")}${t.isPrivate ? " · privada" : ""}</small><details><summary>Ficha de X</summary>${[["Biografía",t.bio],["Ubicación",t.location],["Web",t.website],["Alta",t.joined],["Ficha UTC",t.observedAt]].filter(([,v])=>v).map(([k,v])=>`<p><b>${k}</b> ${esc(v)}</p>`).join("") || "Abre el perfil y pulsa Guardar ficha."}</details></div>${line("followers")}${line("following")}<div class="tq"><button data-tq="${esc(id)}" title="Filtrar la tabla por sus recíprocos">⇄ ${fmt(s.mutual)} recíprocos</button>${data.model.targetIds.length > 1 ? `<span>◆ ${fmt(s.common)} comunes</span>` : ""}<a href="graph.html#ego=${encodeURIComponent(id)}&mode=mutual" title="Ver en el grafo con el perfil en el centro">◎ grafo</a></div></div>`;
+    return `<div class="tg">${img}<div class="n"><a href="https://x.com/${esc(n.username)}/" target="_blank" rel="noopener noreferrer">@${esc(n.username)}</a><small>${esc(t.displayName || "")}${t.isPrivate ? " · privada" : ""}</small><details><summary>Ficha de X</summary>${[["Biografía",t.bio],["Ubicación",t.location],["Web",t.website],["Alta",t.joined],["Ficha UTC",t.observedAt]].filter(([,v])=>v).map(([k,v])=>`<p><b>${k}</b> ${esc(v)}</p>`).join("") || "Abre el perfil y pulsa Guardar ficha."}</details></div>${line("followers")}${line("following")}<div class="tq"><button data-tq="${esc(id)}" title="Filtrar la tabla por sus recíprocos">⇄ ${fmt(s.mutual)} recíprocos</button>${data.model.targetIds.length > 1 ? `<span>◆ ${fmt(s.common)} comunes</span>` : ""}<button data-api="${esc(n.username)}" title="Ampliar sus listas desde un proveedor paginado">API…</button><a href="graph.html#ego=${encodeURIComponent(id)}&mode=mutual" title="Ver en el grafo con el perfil en el centro">◎ grafo</a></div></div>`;
   }).join("");
 }
 
@@ -132,7 +134,7 @@ function render() {
       <td>${esc(n.displayName) || "<span style='color:#5f78b8'>—</span>"}</td>
       <td><span class="pill" style="color:${cat.color}"><i class="dot" style="background:${cat.color}"></i>${cat.label}</span></td>
       <td style="text-align:center;font-weight:700">${n.isTarget ? "—" : n.targetCount}</td>
-      <td class="rel">${rel || (n.isTarget ? "Perfil objetivo" : "")}</td>
+      <td class="rel">${rel || (n.isTarget ? "Perfil objetivo" : "")}${n.srcSet?.size ? `<br><small class="srcs" title="${esc(RIR.provenanceText(n, data.model.nodes))}">${esc(RIR.srcText(n.srcSet))}${n.xid ? ` · ID ${esc(n.xid)}` : ""}</small>` : ""}</td>
       <td><select class="tagsel" style="${tag?.color ? `border-color:${tag.color};color:${tag.color}` : ""}">${tagOptions.replace(`value="${n.tag}"`, `value="${n.tag}" selected`)}</select></td>
       <td><input class="note" value="${esc(n.note)}" placeholder="Añadir nota…" maxlength="4000"></td>
       <td style="white-space:nowrap;color:#9db3e6">${fmtDate(n.firstSeen)}</td>
@@ -196,10 +198,14 @@ function bind() {
   $("exportBtn").onclick = e => { e.stopPropagation(); menu.classList.toggle("open"); };
   document.addEventListener("click", () => menu.classList.remove("open"));
   menu.querySelector(".menu-list").addEventListener("click", e => { const b = e.target.closest("[data-exp]"); if (b) { menu.classList.remove("open"); doExport(b.dataset.exp); } });
-  $("targets").addEventListener("click", e => { const b = e.target.closest("[data-tq]"); if (!b) return; $("fTarget").value = b.dataset.tq; $("fCat").value = "_mutual"; page = 0; apply(); });
+  $("targets").addEventListener("click", e => { const ap = e.target.closest("[data-api]"); if (ap) { chrome.runtime.sendMessage({ type: "OPEN_PAGE", page: "api.html", hash: `owner=${encodeURIComponent(ap.dataset.api)}&mode=both` }); return; } const b = e.target.closest("[data-tq]"); if (!b) return; $("fTarget").value = b.dataset.tq; $("fCat").value = "_mutual"; page = 0; apply(); });
   $("idChipX").onclick = () => { idFilter = null; history.replaceState(null, "", "results.html"); renderCards(); page = 0; apply(); };
   $("importBtn").onclick = () => $("importFile").click();
   $("importFile").addEventListener("change", importCase);
+  $("csvBtn").onclick = () => $("csvFile").click();
+  $("csvFile").addEventListener("change", openCsv);
+  for (const id of ["csvOwner", "csvRel", "csvId", "csvUser", "csvName"]) $(id).addEventListener("input", csvPreview);
+  $("csvDlg").addEventListener("close", () => { if ($("csvDlg").returnValue === "ok") importCsv(); });
   $("logCsv").onclick = () => RIR.exportBlob(new Blob([RIR.toCsv(RIR.logRows(data.log))], { type: "text/csv;charset=utf-8" }), `${RIR.filePrefix(data.caseMeta)}_registro.csv`, { tipo: "registro" });
 
   document.addEventListener("keydown", e => { if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); $("search").focus(); } });
@@ -235,7 +241,7 @@ async function runExport(kind) {
     "report": () => [RIR.buildHtmlReport(view, filtered ? { nodeFilter: n => ids.has(n.id), title: "Vista filtrada de la tabla" } : { title: "Caso completo" }), `${prefix}_informe${filtered ? "_vista" : ""}.html`, { tipo: "informe_html", perfiles: filtered ? ids.size : data.model.nodes.size }],
     "xlsx": () => [RIR.buildExcel(data), `${prefix}.xlsx`, { tipo: "excel_completo", perfiles: data.model.nodes.size }],
     "xlsx-view": () => [RIR.buildExcel(view), `${prefix}_vista.xlsx`, { tipo: "excel_vista", perfiles: rows.length }],
-    "csv-nodes": () => [RIR.buildNodesCsv(rows.map(n => view.model.nodes.get(n.id))), `${prefix}_perfiles.csv`, { tipo: "csv_perfiles", perfiles: rows.length }],
+    "csv-nodes": () => [RIR.buildNodesCsv(rows.map(n => view.model.nodes.get(n.id)), view.model), `${prefix}_perfiles.csv`, { tipo: "csv_perfiles", perfiles: rows.length }],
     "csv-edges": () => [RIR.buildEdgesCsv(view.model, ids), `${prefix}_aristas.csv`, { tipo: "csv_aristas" }],
     "gexf": () => [RIR.buildGexf(view.model, ids, null, data.caseMeta), `${prefix}.gexf`, { tipo: "gexf" }],
     "graphml": () => [RIR.buildGraphml(view.model, ids), `${prefix}.graphml`, { tipo: "graphml" }],
@@ -260,4 +266,65 @@ async function importCase(e) {
     RIR.toast(`Importados <b>${fmt(r.imported)}</b> registros nuevos desde ${esc(file.name)}`);
     await load();
   } catch (err) { RIR.toast(`No se pudo importar: ${esc(err.message)}`); }
+}
+
+/* ---------- Importar lista CSV (misma incorporación que el conector API) ---------- */
+let csv = null;
+async function openCsv(e) {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 60 * 1024 * 1024) throw new Error("El archivo supera 60 MB.");
+    const buf = await file.arrayBuffer();
+    const sha256 = await RIR.sha256Hex(buf);
+    const parsed = RIR.parseCsv(new TextDecoder().decode(buf));
+    if (!parsed.headers.length || !parsed.rows.length) throw new Error("No se reconocen cabecera y filas.");
+    const map = RIR.detectColumns(parsed.headers);
+    csv = { file: file.name, sha256, parsed };
+    $("csvInfo").textContent = `${file.name} · ${fmt(parsed.rows.length)} filas · separador «${parsed.delimiter === "\t" ? "tabulador" : parsed.delimiter}» · SHA-256 ${sha256}`;
+    const opts = sel => [`<option value="-1">— ninguna —</option>`, ...parsed.headers.map((h, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(h || "(columna " + (i + 1) + ")")}</option>`)].join("");
+    $("csvId").innerHTML = opts(map.id); $("csvUser").innerHTML = opts(map.username); $("csvName").innerHTML = opts(map.name);
+    $("csvOwners").innerHTML = data.model.targetIds.map(id => `<option value="${esc(data.model.nodes.get(id).username)}">`).join("");
+    const tgt = $("fTarget").value;
+    $("csvOwner").value = tgt ? data.model.nodes.get(tgt)?.username || "" : (data.model.targetIds.length === 1 ? data.model.nodes.get(data.model.targetIds[0]).username : "");
+    $("csvProv").value = "";
+    csvPreview();
+    $("csvDlg").showModal();
+  } catch (err) { RIR.toast(`No se pudo leer el CSV: ${esc(err.message)}`, { timeout: 8000 }); }
+}
+function csvMap() { return { id: Number($("csvId").value), username: Number($("csvUser").value), name: Number($("csvName").value) }; }
+function csvPreview() {
+  if (!csv) return;
+  const owner = $("csvOwner").value.trim().replace(/^@/, ""), rel = $("csvRel").value;
+  const { rows, issues } = RIR.csvRows(csv.parsed, csvMap());
+  csv.rows = rows;
+  const okOwner = /^[A-Za-z0-9_]{1,15}$/.test(owner);
+  const known = okOwner && data.model.nodes.get(owner.toLowerCase())?.isTarget;
+  const sense = rel === "followers"
+    ? `<b>seguidores de @${esc(owner)}</b>: la flecha irá de cada cuenta → @${esc(owner)}`
+    : `<b>seguidos por @${esc(owner)}</b>: la flecha irá de @${esc(owner)} → cada cuenta`;
+  $("csvSense").innerHTML = okOwner
+    ? `Se añadirán ${fmt(rows.length)} cuentas como ${sense}. ${known ? "El objetivo ya está en el caso." : "<b>El objetivo no está aún en el caso: se creará.</b>"} Se concilian por ID cuando existe y por @usuario en su defecto. Las cuentas ya importadas en esta lista no se duplican.`
+    : "Indica el @usuario del objetivo.";
+  const m = csvMap();
+  const warn = [
+    issues.noUser ? `${fmt(issues.noUser)} filas sin @usuario válido (se omiten)` : "",
+    issues.sciId ? `${fmt(issues.sciId)} ID en notación científica o con decimales (Excel los redondea): se ignora el ID y se usa el @usuario` : "",
+    issues.badId ? `${fmt(issues.badId)} ID no numéricos ignorados` : "",
+    m.username < 0 ? "Elige la columna de @usuario." : "",
+    m.id < 0 ? "Sin columna de ID: la conciliación será provisional por @usuario." : ""
+  ].filter(Boolean);
+  $("csvPrev").innerHTML = `${warn.map(w => `<div class="warn">${esc(w)}</div>`).join("")}<table><thead><tr><th>#</th><th>@usuario</th><th>ID X</th><th>Nombre</th></tr></thead><tbody>${rows.slice(0, 10).map((r, i) => `<tr><td>${i + 1}</td><td>@${esc(r.username)}</td><td>${esc(r.xid || "—")}</td><td>${esc(r.displayName)}</td></tr>`).join("")}</tbody></table>${rows.length > 10 ? `<div class="warn" style="color:var(--muted)">… y ${fmt(rows.length - 10)} más</div>` : ""}`;
+  $("csvGo").disabled = !okOwner || !rows.length;
+}
+async function importCsv() {
+  if (!csv?.rows?.length) return;
+  const owner = $("csvOwner").value.trim().replace(/^@/, ""), m = csvMap(), h = csv.parsed.headers;
+  try {
+    const r = await chrome.runtime.sendMessage({ type: "IMPORT_LIST", owner, relation: $("csvRel").value, providerLabel: $("csvProv").value.trim() || "CSV", rows: csv.rows, fileName: csv.file, sha256: csv.sha256, columns: { id: h[m.id] || "", username: h[m.username] || "", name: h[m.name] || "" } });
+    if (!r?.ok) throw new Error(r?.error || "Error desconocido");
+    RIR.toast(`Lista importada en @${esc(owner)}: <b>${fmt(r.added)}</b> nuevas, ${fmt(r.duplicates)} ya presentes${r.invalid ? `, ${fmt(r.invalid)} no válidas` : ""}.`, { timeout: 8000 });
+    csv = null;
+    await load();
+  } catch (err) { RIR.toast(`No se pudo importar la lista: ${esc(err.message)}`, { timeout: 8000 }); }
 }
