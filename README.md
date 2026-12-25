@@ -1,4 +1,4 @@
-# RASTRO X-RELATIONS 1.3.0
+# RASTRO X-RELATIONS 1.3.1
 
 Extensión local Manifest V3 para analizar relaciones observadas en X. Herramienta hermana de RASTRO IG-RELATIONS de S3GAD3. Grafo, vistas por objetivo, notas, matriz de coincidencias y exportación.
 
@@ -48,7 +48,7 @@ Los proveedores se declaran en lib/apisync.js (PROVIDERS) con su dominio, la pet
 La extensión recoge filas mientras X actualiza la lista y mantiene una cola mientras termina cada escritura. Reconoce tarjetas con nombre y usuario en la misma línea y variantes de la lista sin región etiquetada. Una cuenta repetida cuenta una vez por objetivo y lista. **Capturar visibles** permite repasar lo que X tiene cargado. La cobertura sigue dependiendo de la interfaz que X entregue a la sesión.
 
 ## Instalación
-Descarga RASTRO-X-RELATIONS-v1.3.0.zip desde [Releases](https://github.com/S3GAD3/rastro-x-relations/releases) o pulsa **Code → Download ZIP**. Descomprime el ZIP en una carpeta permanente. Abre chrome://extensions en Chrome o edge://extensions en Edge. Activa el modo de desarrollador y pulsa **Cargar descomprimida** o **Cargar extensión sin empaquetar**. Elige la carpeta que contiene manifest.json. Fija la extensión en la barra del navegador.
+Descarga RASTRO-X-RELATIONS-v1.3.1.zip desde [Releases](https://github.com/S3GAD3/rastro-x-relations/releases) o pulsa **Code → Download ZIP**. Descomprime el ZIP en una carpeta permanente. Abre chrome://extensions en Chrome o edge://extensions en Edge. Activa el modo de desarrollador y pulsa **Cargar descomprimida** o **Cargar extensión sin empaquetar**. Elige la carpeta que contiene manifest.json. Fija la extensión en la barra del navegador.
 
 **Actualizar.** Exporta antes el trabajo pendiente. Descarga el ZIP nuevo desde [Releases](https://github.com/S3GAD3/rastro-x-relations/releases), sustituye el contenido de la misma carpeta por los archivos nuevos y pulsa **Recargar** (↻) en la tarjeta de la extensión, en `chrome://extensions` o `edge://extensions`. Si cargas la versión nueva desde otra carpeta, el navegador la trata como una extensión distinta y no verá los datos guardados por la anterior.
 
